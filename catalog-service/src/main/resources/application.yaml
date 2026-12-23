@@ -1,0 +1,23 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: catalog-service
+  config:
+    # Reads the root .env file whether you start from the root or from this module.
+    import: "optional:file:.env[.properties],optional:file:../.env[.properties]"
+  datasource:
+    url: jdbc:mysql://localhost:${MYSQL_PORT:3307}/catalog_db
+    username: catalog
+    password: ${CATALOG_DB_PASSWORD:}
+  jpa:
+    # Flyway owns the tables. Hibernate only checks that your entity matches them.
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+
+management:
+  endpoint:
+    health:
+      show-details: always

@@ -1,6 +1,6 @@
 # Java Microservices Lab: Plan
 
-Status: **approved on 23 December 2026.** Phase 0 is set up. Phase 1 is next.
+Status: **approved on 23 December 2026.** Phase 0 is done. Phase 1 is written and waiting for your review.
 
 Items marked **[Added]** were not in your request. They are proposed for an engineer with 8 to 10 years of experience. Strike out any you do not want.
 
@@ -265,7 +265,7 @@ Interview areas: service boundaries, communication, data consistency, SAGA, Kafk
 
 Made by you on 23 December 2026:
 
-1. You write the main code in every phase.
+1. You write the main code in every phase. On 24 December you asked Claude to finish Phase 1, so that later phases can follow its structure.
 2. One MySQL server with a separate database and user per service.
 3. The senior track stays. It is looked at again after Phase 11.
 4. New topics go to the backlog, not into the current phase.

@@ -4,8 +4,8 @@ An e-commerce system built to **learn** microservices and prepare for senior int
 
 ## Current state
 
-- Phase: **0, basic setup.** One empty service starts and connects to MySQL.
-- Next: Phase 1, after the owner makes the Initial Commit. Its tasks and failing tests are added then.
+- Phase: **1, first service.** The code is complete and all 19 tests pass. Waiting for the owner to review, do the "Break it" steps and commit.
+- Tasks: `docs/tasks/phase-1.md`
 - Update this section at the end of every phase.
 
 ## Working rules
@@ -14,6 +14,7 @@ An e-commerce system built to **learn** microservices and prepare for senior int
   - Claude writes: build files, Docker setup, settings, failing tests, task sheets, explanations and reviews.
   - The owner writes: tables, entities, business logic, endpoints, message handlers, SAGA steps.
   - Boring plumbing with nothing to learn may be written by Claude. Say which parts and why.
+  - Exception: Claude finished Phase 1 at the owner's request. It is the reference structure for later phases, which the owner writes.
 - **When the owner is stuck, give the smallest help that works:** first a question, then a hint, then pseudocode. Give real code only when they ask for the code.
 - Check that every task can be solved before handing it over. Keep that solution out of the project, and say that it exists.
 - When the owner says a task is done, run its tests, then review the code: what breaks, what is weak, what an interviewer would attack. Suggest fixes, but do not apply them.
@@ -56,7 +57,14 @@ Java 25, Spring Boot 4.2.1, Spring Cloud 2026.0.1, Kafka 4.4.0, MySQL 9.7.4, Red
 
 ## Code layout
 
-- Package by feature, for example `product`, `reservation`, `saga`.
+- Every service uses the packages of `catalog-service`:
+  - `controller`: HTTP only. Paths, status codes, input checks.
+  - `service`: decisions and transactions.
+  - `repository`: database access.
+  - `entity`: table rows. Never returned by the API.
+  - `dto`: request and response types.
+  - `exception`: our exceptions, and the one class that turns them into API errors.
+- If a service grows several features, split it by feature first and use these packages inside each one.
 - Constructor injection. Records for request, response and message types. Entities never leave the service.
 - Errors use the standard problem format (RFC 9457).
 - Tests that need MySQL, Redis or Kafka use Testcontainers, not H2 or mocks.
@@ -95,6 +103,7 @@ Run every endpoint before listing it. If a topic has no demo, label it "theory o
 ```bash
 cp .env.example .env                                         # once
 docker compose up -d --wait                                  # start MySQL
+./mvnw -pl catalog-service test -Dtest=Task1SchemaTest       # one task
 ./mvnw test                                                  # all tests, needs Docker
 ./mvnw -pl catalog-service spring-boot:run                   # http://localhost:8081
 ```

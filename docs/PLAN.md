@@ -1,6 +1,6 @@
 # Java Microservices Lab: Plan
 
-Status: **approved on 23 December 2026.** Phase 0 is done. Phase 1 is written and waiting for your review.
+Status: **approved on 23 December 2026.** Phase 0 is done. Phase 1 is done. Phase 2 is in progress.
 
 Items marked **[Added]** were not in your request. They are proposed for an engineer with 8 to 10 years of experience. Strike out any you do not want.
 

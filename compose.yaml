@@ -6,6 +6,7 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Copy .env.example to .env first}
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?Copy .env.example to .env first}
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?Copy the new line from .env.example to .env}
     ports:
       - "127.0.0.1:${MYSQL_PORT:-3307}:3306"
     volumes:

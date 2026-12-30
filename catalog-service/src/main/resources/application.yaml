@@ -17,6 +17,9 @@ spring:
       ddl-auto: validate
     open-in-view: false
 
+inventory:
+  url: ${INVENTORY_URL:http://localhost:8082}
+
 management:
   endpoint:
     health:

@@ -60,6 +60,7 @@ class Task4UpdateTest {
         Map<String, Object> body = new HashMap<>();
         body.put("name", name);
         body.put("price", Map.of("amount", amount, "currency", "EUR"));
+        body.put("version", 0); // Phase 2, Task 3: every new product starts at version 0.
         return body;
     }
 }

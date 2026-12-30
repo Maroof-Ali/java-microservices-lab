@@ -104,10 +104,143 @@ Each concept covers the problem, how it works, where it is, what it costs, and w
 - `RestTestClient`, used in these tests, is new in Spring Framework 7.
 - Testcontainers 2 renamed its modules, for example `mysql` became `testcontainers-mysql`.
 
+## Phase 2. Second service and direct calls
+
+"Where" names the test until you have written the code. Replace it with a link to your class.
+
+### Overselling (a race on stock)
+
+- **Problem:** two requests both read "1 left", both subtract, and both save 0. One item is sold twice.
+- **How it works:** three correct ways:
+  - **Pessimistic lock:** `SELECT ... FOR UPDATE`. Others wait in line for the row.
+  - **Optimistic lock:** save only if the version is unchanged. On a conflict, load again and retry.
+  - **One statement:** `UPDATE ... SET available = available - 1 WHERE sku = ? AND available >= 1`. Zero rows changed means not enough stock.
+- **Where:** `Task2ReservationTest`
+- **Cost:** a pessimistic lock makes everyone wait while holding a database connection. An optimistic lock causes many retries when everyone wants the same row.
+- **When not to:** use optimistic locking when conflicts are rare, such as people editing products. For a popular item, use one statement or a lock.
+
+### Lost update
+
+- **Problem:** two people open the same product and both save. The second silently erases the first.
+- **How it works:** the client sends back the version it saw. The service refuses if the row has moved on.
+- **Watch out:** `@Version` alone only protects the moment between your load and your save. The user may have loaded the page ten minutes ago, so you must compare the user's version too.
+- **Where:** `Phase2Task3LostUpdateTest`
+- **Cost:** clients must handle 409 and reload.
+- **When not to:** data where the last value is all that matters, such as "last seen at".
+
+### Timeouts
+
+- **Problem:** a service that is slow hurts you more than one that is down. A dead one refuses at once. A slow one keeps your threads.
+- **How it works:** each limit covers one kind of waiting:
+
+| Limit | Waits for |
+|---|---|
+| HTTP connect timeout | The other service to accept the connection |
+| HTTP read timeout | The next bytes of the answer |
+| Hikari `connection-timeout` | A free connection from the pool. It does **not** limit how long a query runs |
+| Query or transaction timeout | The query itself |
+| MySQL `innodb_lock_wait_timeout` | A row lock. 50 seconds by default |
+
+- **Where:** `Phase2Task4AvailabilityTest`, and step 2 of "Break it"
+- **Cost:** too short, and healthy calls fail on a slow day. Start from the slowest normal answer you measure, then add room.
+- **When not to:** never leave one out.
+
+### Threads and pools run out
+
+- **Problem:** Tomcat has 200 request threads by default. If 200 requests wait for something slow, request 201 waits too, even if it needs nothing slow.
+- **How it works:** a small pool behind a large one fails first. Hikari has 10 connections by default, so 10 slow queries block every other request that needs MySQL.
+- **Where:** step 2 of "Break it"
+- **Cost:** a larger pool only moves the queue into MySQL.
+- **Virtual threads:** they remove the 200 limit but not the 10 connections. The queue moves, it does not disappear.
+
+### No remote call inside a transaction
+
+- **Problem:** a transaction keeps its database connection until it ends. If you call another service inside it, that service's slowness uses up your connections.
+- **How it works:** read from the database, let the connection go, then call.
+- **Where:** `noDatabaseConnectionIsHeldWhileWaitingForInventory`
+- **Cost:** the two answers are not from the same moment.
+- **When not to:** there is no good exception for HTTP calls. Phase 8 deals with "save and also send".
+
+### Retry
+
+- **Problem:** many failures last a few milliseconds.
+- **How it works:** try again after a short wait.
+- **Where:** `Phase2Task5ResilienceTest`
+- **Cost:** retries multiply. If three services in a row each try 3 times, one click becomes 27 calls, exactly when the last service is struggling. Retry in one place only, and add a random wait.
+- **When not to:** calls that are not safe to repeat. If the answer to "reserve one" gets lost, a retry reserves two. Phase 5 fixes that with an idempotency key.
+
+### Circuit breaker
+
+- **Problem:** calling a service that keeps failing wastes your time and stops it from recovering.
+- **How it works:** closed means calls pass. After too many failures it opens, and calls fail at once. Later it is half-open: a few test calls decide whether it closes again.
+- **Where:** `Phase2Task5ResilienceTest`
+- **Cost:** each copy of your service has its own breaker and learns separately. A 404 must not count as a failure, or missing products open the circuit.
+- **When not to:** when there is no sensible answer to give without the other service.
+
+### Bulkhead
+
+- **Problem:** one slow dependency uses all your threads, and pages that never needed it stop working.
+- **How it works:** limit how many calls can wait for it at once. The rest get the fallback immediately.
+- **Where:** `onlyTenCallsWaitForInventoryAtTheSameTime`
+- **Cost:** another number to choose, and to change as traffic grows.
+- **When not to:** if a timeout is short and traffic is low, the timeout is enough.
+
+### Fallback
+
+- **Problem:** what do you show when you do not know?
+- **How it works:** give a weaker but honest answer, here `UNKNOWN`.
+- **Cost:** it hides failures. Without a metric, nobody notices that inventory has been down for a week. Phase 7 adds that.
+- **When not to:** never invent an answer that causes harm, such as "in stock" when you do not know.
+
 ## My notes
 
 What did you expect when you broke it, and what happened?
 
-1. Slow failure:
+**Phase 2**
+
+1. Frozen inventory:
+2. What `connection-timeout` limits:
+3. Fifty buyers:
+4. Which way did you choose for reservations, and why?
+
+**Phase 1**
+
+1. Slow failure: 
+   The first two requests took both Tomcat threads and waited 30 seconds for a connection.
+   The abc request started 1 second later, because of sleep 1. It queued for the remaining 29 seconds.
+   Once a thread was free, the 400 itself took almost no time.
+   - *Added by Claude:*
+     - **Expected:** a request that needs no MySQL is not delayed. This was wrong.
+     - **Setup:** Tomcat limited to 2 threads (the default is 200), Hikari `connection-timeout` at its default of 30 seconds, MySQL stopped.
+     - **Happened:** reading a product took 0.04s with MySQL up, and gave a 500 after 30s with it down. The `abc` request took 29.06s.
+     - **Why:** every request needs a Tomcat thread, even one that never touches MySQL. One dead dependency can make the whole service look dead.
+     - **Limit the damage:** a shorter timeout frees threads sooner, but they still wait. A circuit breaker stops calling and fails at once.
 2. Edited history:
+   The database already ran the old script and won't run it again. A new database, such as a colleague's or the test one, would run the edited script.
+   We would then have two different tables with the same version number, and nobody would know until something fails in production.
+   Flyway refuses a comment too, because a checksum shows only that the file changed, not whether the change matters.
+   - *Added by Claude:*
+     - **Expected:** the service will not start. This was right.
+     - **Happened:** after a column was renamed in V1, startup failed, because the file's checksum no longer matched the one Flyway had saved.
+     - **Fix:** restore the file and put the change in a new script, V2. Do not run `repair` to silence the error.
+     - **On a live system:** old and new copies run together during a release. Add the new column, write to both, copy the old data, read from the new one, and drop the old column in a later release. This is called expand and contract.
 3. Growing table:
+   One product is fast because the primary key index leads straight to the row.
+   The last page is slowest because MySQL must sort all the rows and pass 199,980 of them to return 20.
+   Don't relax because 0.15s looks fine. This is one user, small rows and data already in memory. The work grows with the table, and 50 users at once would compete for the same CPU and 10 connections.
+   - *Added by Claude:*
+     - **Expected:** no guess was recorded. Write one before the next experiment.
+     - **Happened**, with about 200,000 rows:
+
+       | Request | Time |
+       |---|---|
+       | One product by id | 0.008s |
+       | Search "keyboard" | 0.073s |
+       | First page | 0.122s |
+       | Last page | 0.153s |
+       | Search "Bulk" | 0.15s |
+
+     - **Why the first page is slow too:** MySQL still reads and orders all the rows, and a second query counts them. So most of the cost is not the page number.
+     - **Why the "keyboard" search is slow:** `LIKE '%keyboard%'` cannot use a normal index to find rows, because the start of the text is unknown. `EXPLAIN` showed `type: ALL` and no key. The read by id showed `const` and `PRIMARY`.
+     - **Why it still beats the first page:** very few rows match, so there is almost nothing to sort, and Spring can skip the count when the first page is not full.
+     - **Fix:** a full-text index or a search engine for the search, and "the next 20 after this one" for deep pages.

@@ -4,8 +4,9 @@ An e-commerce system built to **learn** microservices and prepare for senior int
 
 ## Current state
 
-- Phase: **1, first service.** The code is complete and all 19 tests pass. Waiting for the owner to review, do the "Break it" steps and commit.
-- Tasks: `docs/tasks/phase-1.md`
+- Phase: **2, second service and direct calls.** The tasks and failing tests are in place. The owner is writing the code.
+- Tasks: `docs/tasks/phase-2.md`
+- Phase 1 is committed. Its "Break it" steps 2 and 3 are still open.
 - Update this section at the end of every phase.
 
 ## Working rules
@@ -63,6 +64,7 @@ Java 25, Spring Boot 4.2.1, Spring Cloud 2026.0.1, Kafka 4.4.0, MySQL 9.7.4, Red
   - `repository`: database access.
   - `entity`: table rows. Never returned by the API.
   - `dto`: request and response types.
+  - `client`: calls to other services, with their timeouts and fallbacks.
   - `exception`: our exceptions, and the one class that turns them into API errors.
 - If a service grows several features, split it by feature first and use these packages inside each one.
 - Constructor injection. Records for request, response and message types. Entities never leave the service.
@@ -106,4 +108,5 @@ docker compose up -d --wait                                  # start MySQL
 ./mvnw -pl catalog-service test -Dtest=Task1SchemaTest       # one task
 ./mvnw test                                                  # all tests, needs Docker
 ./mvnw -pl catalog-service spring-boot:run                   # http://localhost:8081
+./mvnw -pl inventory-service spring-boot:run                 # http://localhost:8082
 ```

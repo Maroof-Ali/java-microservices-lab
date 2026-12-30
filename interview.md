@@ -136,3 +136,114 @@ curl localhost:8081/api/products/1
 
 - **Expected:** `200`, and the second call shows the new name and price.
 </details>
+
+## Phase 2. Second service and direct calls
+
+These calls need both services running. Results come from a private solution, so names of classes and exact texts may differ in yours. Set the stock before each one:
+
+```bash
+curl -X PUT localhost:8082/api/stock/KB-1 -H 'Content-Type: application/json' -d '{"quantity":1}'
+```
+
+### 11. Fifty people buy the last item at the same moment. How do you sell it once?
+
+<details><summary>Answer</summary>
+
+- **Short:** make the check and the subtraction one step in the database: `UPDATE ... WHERE available >= 1`, or lock the row first.
+- **Follow-up: why not optimistic locking?** It is correct, but with 50 buyers on one row most attempts fail and must retry. Without a retry you turn buyers away while items are left.
+- **Follow-up: why not a Redis lock?** It can expire while you still think you hold it. The database must have the last word.
+- **Code:** `Task2ReservationTest`
+- **See it:**
+
+```bash
+seq 50 | xargs -P 50 -I{} curl -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8082/api/stock/KB-1/reservations \
+  -H 'Content-Type: application/json' -d '{"quantity":1}' | sort | uniq -c
+```
+
+- **Expected:** `1 201` and `49 409`
+</details>
+
+### 12. Optimistic or pessimistic locking: how do you choose?
+
+<details><summary>Answer</summary>
+
+- **Short:** by how often people collide. Rarely: optimistic. Constantly on the same row: pessimistic or one atomic statement.
+- **Follow-up: can you hold a database lock while a user edits a form?** No. It would keep a connection and a lock for minutes. Send the version to the user and compare it on save.
+- **Follow-up: is `@Version` enough for that?** No. It compares with the version you just loaded, not the one the user saw.
+- **Code:** `Phase2Task3LostUpdateTest`
+- **See it:** create a new product, then run this twice with its id:
+
+```bash
+curl -X PUT localhost:8081/api/products/1 -H 'Content-Type: application/json' \
+  -d '{"name":"Quiet","price":{"amount":"75.50","currency":"EUR"},"version":0}'
+```
+
+- **Expected:** `200` with `"version":1`, then `409`
+</details>
+
+### 13. A service you depend on becomes slow. What happens to yours?
+
+<details><summary>Answer</summary>
+
+- **Short:** your threads wait for it. When all of them wait, even pages that do not need it stop answering. The failure spreads.
+- **Follow-up: how do you prevent it?** Timeouts first. Then a bulkhead, so it cannot take every thread, and a circuit breaker, so you stop asking.
+- **Follow-up: why is slow worse than down?** Down fails in milliseconds. Slow holds your threads for the whole timeout.
+- **Code:** `Phase2Task4AvailabilityTest`
+- **See it:** step 1 of "Break it" in the [Phase 2 task sheet](docs/tasks/phase-2.md)
+- **Expected:** a few answers after about 1 second, then answers in about 0.01 s, all with `"availability":"UNKNOWN"`
+- **Why 1 second:** two attempts of 500 ms, plus 50 ms between them.
+</details>
+
+### 14. Explain a circuit breaker. How is it different from a retry?
+
+<details><summary>Answer</summary>
+
+- **Short:** a retry hopes the problem is short. A breaker assumes it is not, and stops asking for a while.
+- **Follow-up: in what order do they go?** In Resilience4j the retry is on the outside by default, so the breaker counts every attempt. A fallback placed on the inner one hides the failure, and the retry never happens.
+- **Follow-up: what should not count as a failure?** 404 and other answers that are the caller's fault.
+- **Code:** `Phase2Task5ResilienceTest`
+- **See it:** the same call as question 13. After it, unfreeze inventory and wait 5 seconds.
+- **Expected:** the product page shows real stock again without a restart.
+</details>
+
+### 15. Your Hikari `connection-timeout` is 2 seconds. Can a request still take 10?
+
+<details><summary>Answer</summary>
+
+- **Short:** yes. It limits the wait for a *free connection*, not the query. Once you have the connection, the query can run or wait for a lock much longer.
+- **Follow-up: so what limits the query?** A query or transaction timeout. For row locks, MySQL's `innodb_lock_wait_timeout`, 50 seconds by default.
+- **Follow-up: would a bigger pool help?** Only if MySQL has spare capacity. If everyone waits for the same lock, more connections means more waiters.
+- **Code:** the pool uses its defaults in [application.yaml](inventory-service/src/main/resources/application.yaml)
+- **See it:** step 2 of "Break it" in the [Phase 2 task sheet](docs/tasks/phase-2.md)
+- **Measured once, with 12 buyers and a 2-second limit:** 10 succeeded after 6.7 s, because they had a connection and waited for the lock. 2 failed after 2.0 s, because no connection was free.
+</details>
+
+### 16. Why should you not call another service inside `@Transactional`?
+
+<details><summary>Answer</summary>
+
+- **Short:** the transaction keeps a database connection until it ends. With 10 connections, 10 slow calls block the whole service.
+- **Follow-up: and if the call changes something in the other service?** A rollback on your side does not undo it. That is the problem SAGA solves, in Phase 9.
+- **Code:** `Phase2Task4AvailabilityTest.noDatabaseConnectionIsHeldWhileWaitingForInventory`
+- **See it:** `./mvnw -pl catalog-service test -Dtest=Phase2Task4AvailabilityTest`
+- **Expected:** 5 tests pass.
+</details>
+
+### 17. Which calls can you retry safely?
+
+<details><summary>Answer</summary>
+
+- **Short:** calls that have the same effect once or many times. `GET` and `PUT` normally are. `POST /reservations` is not.
+- **Follow-up: the POST timed out. Did it work?** You cannot know. The request may have been lost, or only the answer.
+- **Follow-up: how do you make it safe?** The client sends a unique key and the server remembers it. That is an idempotency key, in Phase 5.
+- **See it:** send the same reservation twice with stock for two. The stock drops twice.
+</details>
+
+### 18. Should the search page also show availability?
+
+<details><summary>Answer</summary>
+
+- **Short:** not with one call per product. 100 products would mean 100 calls for one page.
+- **Follow-up: how would you do it?** One call that takes many SKUs, or keep a copy of the stock status in catalog, updated by events. The copy is a little out of date but does not depend on inventory being up.
+- **Code:** theory only. Kafka events arrive in Phase 6.
+</details>
